@@ -7,7 +7,7 @@ import { useToast } from "@/components/Toast";
 import { orderStatusLabel } from "@/lib/orders";
 import type { OrderStatus } from "@/lib/types";
 
-type PostResult = { error?: string; notification?: "none" | "duplicate" | "sent" | "logged" | "failed" };
+type PostResult = { error?: string; notification?: "none" | "duplicate" | "sent" | "logged" | "queued" | "skipped" | "failed" };
 
 type OrderActionsProps = {
   orderId: string;
@@ -51,8 +51,11 @@ export function OrderActions({ orderId, orderCode, total, deliveryMethod, nextSt
     if (status === "cancelled" && !window.confirm(`Cancel order ${orderCode}?`)) return;
     await post(`/api/orders/${orderId}/status`, { status }, status, (data) => {
       const saved = `${orderCode}: ${orderStatusLabel(status, deliveryMethod)}.`;
-      // Until a WhatsApp provider is connected, staff send the customer message by hand (Customer messages card).
+      // When the message didn't go out automatically, staff can send it by hand from the Customer messages card.
+      if (data.notification === "sent") return `${saved} WhatsApp message sent to the customer.`;
+      if (data.notification === "queued") return `${saved} WhatsApp is busy: the customer message will be retried.`;
       if (data.notification === "logged") return `${saved} WhatsApp isn't connected yet: send the customer message below.`;
+      if (data.notification === "skipped") return `${saved} No WhatsApp consent: send the customer message below if they want it.`;
       if (data.notification === "failed") return `${saved} The customer message wasn't sent: see Customer messages.`;
       return saved;
     });
