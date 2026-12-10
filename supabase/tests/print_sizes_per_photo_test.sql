@@ -84,7 +84,7 @@ select results_eq(
 select is(
   (select details from public.order_events e join public.orders o on o.id = e.order_id
    where o.upload_id = 'a0000000-0000-4000-8000-0000000000e1' and e.action = 'created'),
-  '{"items": 3, "prints": 2, "gifts": 1, "total": 225.00}'::jsonb,
+  '{"items": 3, "prints": 2, "gifts": 1, "boxes": 0, "total": 225.00}'::jsonb,
   'the created event counts print lines'
 );
 

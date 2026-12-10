@@ -63,7 +63,7 @@ select is(
   public.order_status_public(
     public.submit_order('a0000000-0000-4000-8000-000000000001', 'x', 'x', 'x', null, null, null, '[]') ->> 'code'
   ) - 'code' - 'status' - 'created_at' - 'updated_at',
-  '{"delivery_method": "pickup", "total": 400.00, "photos": 1, "prints": 2, "gifts": 3}'::jsonb,
+  '{"delivery_method": "pickup", "total": 400.00, "photos": 1, "prints": 2, "gifts": 3, "boxes": 0}'::jsonb,
   'anon: tracking counts print photos, copies and gift pieces separately'
 );
 
@@ -106,7 +106,7 @@ select throws_ok($$select pg_temp.try_items('[
     {"kind": "gift", "slug": "magic-mug", "quantity": 1, "path": "pending/a0000000-0000-4000-8000-000000000002/001-a.jpg"}
   ]')$$,
   'P0001', 'duplicate_file', 'a print and a gift cannot share one file');
-select throws_ok($$select pg_temp.try_items('[{"kind": "box", "slug": "white-mug", "quantity": 1, "text": "Ali"}]')$$,
+select throws_ok($$select pg_temp.try_items('[{"kind": "bundle", "slug": "white-mug", "quantity": 1, "text": "Ali"}]')$$,
   'P0001', 'invalid_items', 'unknown line kind');
 select throws_ok($$select pg_temp.try_items('["not an object"]')$$,
   'P0001', 'invalid_items', 'a line that is not an object');
@@ -141,7 +141,7 @@ select is(
 select is(
   (select details from public.order_events e join public.orders o on o.id = e.order_id
    where o.upload_id = 'a0000000-0000-4000-8000-000000000001' and e.action = 'created'),
-  '{"items": 3, "prints": 1, "gifts": 2, "total": 400.00}'::jsonb,
+  '{"items": 3, "prints": 1, "gifts": 2, "boxes": 0, "total": 400.00}'::jsonb,
   'the created event records print and gift line counts'
 );
 select throws_ok(

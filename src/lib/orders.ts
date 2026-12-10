@@ -1,4 +1,4 @@
-import type { GiftDesign, GiftDesignPhoto, OrderStatus } from "@/lib/types";
+import type { GiftDesign, GiftDesignPhoto, OrderItemKind, OrderStatus } from "@/lib/types";
 
 export const ORDER_STATUSES: OrderStatus[] = ["new", "in_progress", "ready", "delivered", "cancelled"];
 
@@ -38,34 +38,88 @@ export function nextStatuses(current: OrderStatus): OrderStatus[] {
 }
 
 /** File name inside the zip: 01_10x15_x2_beach.jpg, so production can sort and see size and copies. */
-export function zipEntryName(index: number, sizeCm: string, quantity: number, fileName: string | null, path: string): string {
+export function zipEntryName(index: number | string, sizeCm: string, quantity: number, fileName: string | null, path: string): string {
   const base = (fileName ?? path.split("/").pop() ?? "photo").replace(/[\\/:*?"<>|]+/g, "_");
-  return `${String(index + 1).padStart(2, "0")}_${sizeCm}_x${quantity}_${base}`;
+  return `${lineNo(index)}_${sizeCm}_x${quantity}_${base}`;
 }
 
-type ItemCount = { kind?: "print" | "gift" | null; quantity: number };
+type ItemCount = { kind?: OrderItemKind | null; quantity: number; parent_id?: string | null };
 
-/** "3 photos (5 prints) · 2 gifts" for the orders list; kinds the order doesn't have are left out. */
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** "3 photos (5 prints) · 2 gifts · 1 box (3 gifts)" for the orders list; kinds the order doesn't have are left out. */
 export function summarizeOrderItems(items: ItemCount[]): string {
   const prints = items.filter((i) => (i.kind ?? "print") === "print");
-  const giftPieces = items.filter((i) => i.kind === "gift").reduce((s, i) => s + i.quantity, 0);
+  const giftPieces = items.filter((i) => i.kind === "gift" && !i.parent_id).reduce((s, i) => s + i.quantity, 0);
+  const boxes = items.filter((i) => i.kind === "box").length;
+  const boxGifts = items.filter((i) => i.kind === "gift" && i.parent_id).length;
   const parts: string[] = [];
-  if (prints.length || !giftPieces) {
+  if (prints.length || (!giftPieces && !boxes)) {
     const copies = prints.reduce((s, i) => s + i.quantity, 0);
-    parts.push(`${prints.length} ${prints.length === 1 ? "photo" : "photos"} (${copies} ${copies === 1 ? "print" : "prints"})`);
+    parts.push(`${plural(prints.length, "photo", "photos")} (${plural(copies, "print", "prints")})`);
   }
-  if (giftPieces) parts.push(`${giftPieces} ${giftPieces === 1 ? "gift" : "gifts"}`);
+  if (giftPieces) parts.push(plural(giftPieces, "gift", "gifts"));
+  if (boxes) parts.push(`${plural(boxes, "box", "boxes")} (${plural(boxGifts, "gift", "gifts")})`);
   return parts.join(" · ");
 }
 
+const SIZE_LABELS: Record<string, string> = { S: "small", M: "medium", L: "large" };
+
+/** "mothers-day-2027" -> "Mothers day 2027" (the website's occasion ids are readable slugs). */
+export function occasionLabel(occasion: string | null | undefined): string {
+  if (!occasion) return "";
+  const words = occasion.replace(/-/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** "Gift box M (medium)" */
+export function boxLabel(item: { box_size?: string | null }): string {
+  const size = item.box_size ?? "";
+  return `Gift box ${size}${SIZE_LABELS[size] ? ` (${SIZE_LABELS[size]})` : ""}`;
+}
+
+/** A box with its wrap and gifts, or any other line on its own. */
+export type OrderLineGroup<T> = { line: T; no: number; wrap: T | null; gifts: T[] };
+
+/**
+ * Order lines as the customer built them: every top-level line numbered 1, 2, 3…, and each box carrying its wrap
+ * and its gifts (by box_pos). Rows that point at a missing box are shown as top-level lines rather than dropped.
+ */
+export function groupOrderLines<T extends { id: string; kind: OrderItemKind; parent_id?: string | null; box_pos?: number | null }>(
+  items: T[]
+): OrderLineGroup<T>[] {
+  const boxIds = new Set(items.filter((i) => i.kind === "box").map((i) => i.id));
+  const groups: OrderLineGroup<T>[] = [];
+  const byBox = new Map<string, OrderLineGroup<T>>();
+  for (const item of items) {
+    if (item.parent_id && boxIds.has(item.parent_id)) continue;
+    const group: OrderLineGroup<T> = { line: item, no: groups.length + 1, wrap: null, gifts: [] };
+    groups.push(group);
+    if (item.kind === "box") byBox.set(item.id, group);
+  }
+  for (const item of items) {
+    const group = item.parent_id ? byBox.get(item.parent_id) : undefined;
+    if (!group) continue;
+    if (item.kind === "wrap") group.wrap = item;
+    else group.gifts.push(item);
+  }
+  for (const g of byBox.values()) g.gifts.sort((a, b) => (a.box_pos ?? 0) - (b.box_pos ?? 0));
+  return groups;
+}
+
 /** What a line is, for staff: "Print 10 × 15 cm" or the gift's product name. */
-export function orderItemLabel(item: { kind?: "print" | "gift" | null; size_cm: string | null; gift_slug?: string | null }, productName?: string | null): string {
+export function orderItemLabel(
+  item: { kind?: OrderItemKind | null; size_cm: string | null; gift_slug?: string | null; box_size?: string | null },
+  productName?: string | null
+): string {
   if (item.kind === "gift") return productName ?? item.gift_slug ?? "Gift";
+  if (item.kind === "box") return boxLabel(item);
+  if (item.kind === "wrap") return "Gift wrap";
   return `Print ${(item.size_cm ?? "").replace("x", " × ")} cm`;
 }
 
 /** The middle part of a zip entry name: the print size, or gift-<slug> for gifts. */
-export const zipItemTag = (item: { kind?: "print" | "gift" | null; size_cm: string | null; gift_slug?: string | null }) =>
+export const zipItemTag = (item: { kind?: OrderItemKind | null; size_cm: string | null; gift_slug?: string | null }) =>
   item.kind === "gift" ? `gift-${item.gift_slug ?? "item"}` : (item.size_cm ?? "print");
 
 const FONT_LABELS: Record<string, string> = { cairo: "Cairo", amiri: "Amiri", ruqaa: "Ruqaa" };
@@ -97,16 +151,22 @@ export function countFileUses(items: { file_path: string | null; design?: GiftDe
 }
 
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, "_");
-const lineNo = (index: number) => String(index + 1).padStart(2, "0");
+/** "01" for index 0; a string (a box gift's "02-3") is used as it is. */
+function lineNo(index: number | string): string {
+  return typeof index === "string" ? index : String(index + 1).padStart(2, "0");
+}
+
+/** Number of a gift inside a box, for zip names and staff lists: box line 2, gift 3 -> "02-3". */
+export const boxGiftNo = (boxNo: number, pos: number) => `${String(boxNo).padStart(2, "0")}-${pos}`;
 
 /** Zip entry for a designed gift's rendered print file: 01_gift-white-mug_x2_design.jpg. */
-export function zipDesignName(index: number, tag: string, quantity: number, path: string): string {
+export function zipDesignName(index: number | string, tag: string, quantity: number, path: string): string {
   const ext = /\.([a-z0-9]{1,5})$/i.exec(path)?.[1]?.toLowerCase() ?? "jpg";
   return `${lineNo(index)}_${tag}_x${quantity}_design.${ext}`;
 }
 
 /** Zip entry for an original photo of a design: 01_gift-white-mug_original-2_beach.jpg (K = slot + 1). */
-export function zipOriginalName(index: number, tag: string, slot: number, fileName: string | null, path: string): string {
+export function zipOriginalName(index: number | string, tag: string, slot: number, fileName: string | null, path: string): string {
   const base = safeName(fileName ?? path.split("/").pop() ?? "photo");
   return `${lineNo(index)}_${tag}_original-${slot + 1}_${base}`;
 }
