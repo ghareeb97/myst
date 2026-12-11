@@ -1,62 +1,47 @@
 # WhatsApp status messages to customers
 
-Online-order customers should hear from us when their order moves on (mystudio-web PRD §5.6), so they don't have to keep checking the tracking page. This file covers what is built, how it works today without a WhatsApp provider, and what is needed to switch real sending on.
+Online-order customers hear from us when their order moves on (mystudio-web PRD §5.6), so they don't have to keep checking the tracking page. This file explains how the messages flow. The owner's setup at Meta, the env vars and the template texts to submit are in **`DEPLOY.md` §2a**.
 
-## What happens today
+## Flow
 
 1. Staff press **Mark in progress / ready / delivered** or **Cancel order** on `/dashboard/orders/[id]`.
 2. `POST /api/orders/[id]/status` calls `update_order_status` (unchanged). Once that succeeds, it calls `notifyOrderStatus` (`src/lib/whatsapp/notify.ts`).
-3. `notifyOrderStatus` builds the Arabic message (`src/lib/whatsapp/messages.ts`) and stores it in **`public.whatsapp_outbox`**. There is one row per order and event, so a double click never texts the customer twice. It then hands the message to the configured provider and records the result on the row.
-4. With no provider configured, the **log-only** provider (`src/lib/whatsapp/provider.ts`) sends nothing. It writes a log line with a masked number, and the row ends as `logged`.
-5. The order page has a **Customer messages** card listing each message. For `logged` or `failed` rows, a **Send on WhatsApp** button opens `wa.me/<customer>` with the same text, so staff can send it by hand from the studio phone until the API is connected. The toast after a status change says so.
+3. `enqueueStatusMessage` (`src/lib/whatsapp/sender.ts`) builds the Arabic template message (`messages.ts`) and stores it in **`public.whatsapp_outbox`**, one row per order and event (a double click never queues it twice):
+   - `pending` when the customer agreed to WhatsApp (`orders.whatsapp_opt_in = true`),
+   - `skipped` when they didn't (null = not asked, false = said no),
+   - `failed` when the phone isn't an Egyptian mobile number.
+4. `drainOutbox` sends it right away: `whatsapp_claim_outbox` hands the row to exactly one sender (`FOR UPDATE SKIP LOCKED`, a claim token, the attempt counted), the provider sends it, and `whatsapp_record_attempt` stores the result:
+   - **sent** with Meta's message id (`wamid…`),
+   - **logged** with the log-only provider,
+   - **pending** again after a temporary error (rate limit, Meta outage, connection never opened), next try after 1, 2, 4 … minutes (at most 6 hours),
+   - **failed** on a permanent error (template not approved, expired token, not a WhatsApp number …) or once `WHATSAPP_MAX_ATTEMPTS` (default 5) tries are used up. The reason is stored for staff.
+5. After the response, the status route runs one more drain in the background (`after()`): due retries plus the **"we got your order"** message for new website orders whose customer agreed (`whatsapp_orders_needing_received_message`, orders up to 2 days old). Website orders don't pass through this server, so this is where they are picked up.
+6. `/api/cron/whatsapp-outbox` runs the same drain from `vercel.json` (daily on Hobby; every 5 minutes on Pro, see DEPLOY.md).
+7. Meta calls **`/api/whatsapp/webhook`** with delivery receipts. The route checks `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with `WHATSAPP_APP_SECRET`) and applies each status with `whatsapp_apply_status`: it only moves forward (sent → delivered → read; read may come without delivered), duplicates and late arrivals are harmless, and `failed` after sending (undeliverable) marks the row failed with Meta's reason. The GET handler answers Meta's subscription check with `WHATSAPP_WEBHOOK_VERIFY_TOKEN`.
 
-A messaging problem (provider down, bad phone, database error) never blocks or undoes the status change. The row is marked `failed` with the reason, and the request still succeeds.
+A messaging problem never blocks or undoes the status change.
 
-No message is sent for a **new** order; the website's confirmation and tracking page cover that moment.
+### Never sending twice
 
-## Messages (templates to get approved)
+- The unique `(order_id, event)` key: one message per status change, however many times it is pressed.
+- The claim: a row is sent only by the sender that claimed it, and only that sender's claim token can record the result.
+- A request that may have reached Meta (timeout, broken connection, a sender that died mid-send and left the row `sending` for over 2 minutes) is **not retried**. The row is marked failed with "may or may not have been delivered", and staff check the chat before sending by hand.
 
-WhatsApp only lets a business start a conversation with a pre-approved **template**. Submit each of these exactly as written. Use category **Utility** and language **Arabic (`ar`)**. `{{1}}` is the customer's first name, `{{2}}` the order code (e.g. `MS-ABC12345`), and `{{3}}` the total in pounds. The source of truth is `STATUS_TEMPLATES` in `src/lib/whatsapp/messages.ts`; keep the two in sync.
+## Staff order page
 
-| Template name | Sent when | Text |
-|---|---|---|
-| `order_in_progress` | Marked in progress | أهلاً {{1}}، بنجهّز طلبك {{2}} دلوقتي في ماي ستوديو. هنبعتلك رسالة أول ما يجهز. |
-| `order_ready_pickup` | Marked ready, pickup order | أهلاً {{1}}، طلبك {{2}} جاهز تستلمه من ماي ستوديو: 47 شارع عمر لطفي، كامب شيزار، قدام محطة الترام. مفتوح من 9:30 ص لـ 10 م. الإجمالي {{3}} ج.م تدفعه وانت بتستلم. |
-| `order_out_for_delivery` | Marked ready, delivery order | أهلاً {{1}}، طلبك {{2}} خرج للتوصيل. الإجمالي {{3}} ج.م تدفعه عند الاستلام. |
-| `order_delivered` | Marked delivered | أهلاً {{1}}، طلبك {{2}} اتسلّم. شكراً إنك اخترت ماي ستوديو، مستنيينك تاني. |
-| `order_cancelled` | Cancelled | أهلاً {{1}}، طلبك {{2}} اتلغى. لو عندك أي سؤال رد على الرسالة دي. |
+The **Customer messages** card shows the consent state with one button ("Customer agreed" / "Stop WhatsApp updates", logged in the order history; saying no also skips anything still queued), then each message with its state: Queued (with the retry time and last error), Sending, Sent, Delivered, Read, Failed (with the reason), "Not sent: WhatsApp not connected" or "Not sent: no WhatsApp consent". For failed and not-sent rows, **Send on WhatsApp** opens `wa.me/<customer>` with the same text plus the tracking link, for sending by hand from the studio phone.
 
-Optional, once the website has its production domain: add a **URL button** "تابع الطلب" to each template, with the dynamic suffix `/order/{{1}}` = the order code. The provider then needs the code passed as a button parameter as well.
+## Consent
 
-The ready-for-pickup text has the address and opening hours written into it. If either changes, the template must be edited and approved again.
+Meta requires opt-in before a business messages someone. Nothing recorded it before this change, so `orders.whatsapp_opt_in` was added and starts as null ("not asked"). Only `true` sends automatically. Today staff set it from the order page (for example after asking on the phone). **Follow-up:** the website's checkout should ask ("ابعتولي تحديثات الطلب على واتساب") and pass the answer to `submit_order` so it is stored on the order. That is a change to `submit_order` and the website, not done here.
 
-## Switching real sending on: what the owner needs to decide and provide
+## Templates
 
-1. **Choose a provider.**
-   - **Meta WhatsApp Cloud API** (direct): no middleman fee, but you set up Meta Business yourself.
-   - **A BSP** such as Twilio, 360dialog or Infobip: easier onboarding and support, but adds a per-message fee.
-2. **A WhatsApp Business account** on a phone number that is *not* in use in the WhatsApp app. Moving the studio's current WhatsApp number to the API means it can no longer be used from the phone app. Many businesses use a second number for notifications.
-3. **Meta Business verification** of My Studio (business documents). This is needed for normal sending limits.
-4. **Approval of the five templates** above, in Arabic.
-5. **Costs:** Meta charges per *utility* conversation (Egypt rates apply), plus BSP fees if one is used. Check current prices when signing up.
-6. **Privacy:** the customer gives their number on the order form. Tell them on the form and the tracking page that "هنبعتلك على واتساب لما الطلب يجهز" (this is Batch 2 in `mystudio-web/docs/UX-PLAN.md`). Cover it in the privacy notice too.
-
-## Switching real sending on: engineering steps
-
-1. Add a provider class in `src/lib/whatsapp/` that implements `WhatsAppProvider` (`send(message) → { status: "sent", providerMessageId } | { status: "failed", error }`).
-   - For the Cloud API, that is a `POST https://graph.facebook.com/<version>/<PHONE_NUMBER_ID>/messages` request with `type: "template"`, the template name and language, and `components: [{ type: "body", parameters: params.map(text => ({ type: "text", text })) }]`.
-   - Give it unit tests with a mocked `fetch`, like `notify.test.ts`.
-2. Register it in `getWhatsAppProvider` behind `WHATSAPP_PROVIDER=<name>`.
-3. Add its secrets (for example `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`) as **server-only** env vars in Vercel. Never use the `NEXT_PUBLIC_` prefix.
-4. Optional: add a delivery-status webhook route that updates `whatsapp_outbox` by `provider_message_id` (delivered or read), and a retry job for `failed` rows (the `whatsapp_outbox_unsent_idx` index is there for it).
-5. Deploy with `WHATSAPP_PROVIDER` unset first. Check that rows appear as `logged`, then set it and test with a staff member's own number.
+Six Utility templates in Arabic, one per message (`STATUS_TEMPLATES` in `messages.ts`; texts and the "تابع الطلب" URL button in DEPLOY.md §2a). Body parameters: `{{1}}` first name, `{{2}}` order code, `{{3}}` total (ready messages only). The button's dynamic URL suffix is the order code (`<website>/order/{{1}}`), which is Meta's recommended way to send a link. Meta rejects templates whose body starts or ends with a variable; a unit test guards that.
 
 ## Database
 
-Migration `supabase/migrations/20261123100000_whatsapp_outbox.sql` adds the table only:
-- RLS is on. Active staff can **read** (`current_user_role() is not null`).
-- Only the service role (the myst server) can write.
-- Anon has no access.
-- It is self-contained: no existing function or policy is changed.
+- `20261123100000_whatsapp_outbox.sql`: the outbox table (staff read-only, service-role writes, no anon access).
+- `20261210300000_whatsapp_sending.sql`: `orders.whatsapp_opt_in`, the new states and columns (`next_attempt_at`, `claim_token`, `claimed_at`, `delivered_at`, `read_at`, `failed_at`, `button_params`, `tracking_url`), event `new`, and the service-role RPCs `set_order_whatsapp_opt_in`, `whatsapp_claim_outbox`, `whatsapp_record_attempt`, `whatsapp_apply_status`, `whatsapp_orders_needing_received_message`. pgTAP: `supabase/tests/whatsapp_sending_test.sql`.
 
-Production: apply it with the other pending migrations (`supabase db push` against the production project, by whoever owns the deploy).
+Production: apply with the other pending migrations (`supabase db push`).

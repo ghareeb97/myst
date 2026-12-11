@@ -37,7 +37,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     supabase
       .from("orders")
       .select(
-        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, created_at, updated_at, invoices:invoice_id(invoice_number)"
+        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, created_at, updated_at, invoices:invoice_id(invoice_number)"
       )
       .eq("id", id)
       .single(),
@@ -56,7 +56,9 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
       .order("created_at", { ascending: false }),
     supabase
       .from("whatsapp_outbox")
-      .select("id, event, to_phone, body, status, error, created_at, sent_at")
+      .select(
+        "id, event, to_phone, body, tracking_url, status, error, attempts, next_attempt_at, created_at, sent_at, delivered_at, read_at, failed_at"
+      )
       .eq("order_id", id)
       .order("created_at", { ascending: false }),
   ]);
@@ -158,7 +160,13 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
         />
       ) : null}
 
-      <CustomerMessages rows={(messages ?? []) as OutboxRow[]} deliveryMethod={o.delivery_method} />
+      <CustomerMessages
+        orderId={o.id}
+        rows={(messages ?? []) as OutboxRow[]}
+        deliveryMethod={o.delivery_method}
+        optIn={o.whatsapp_opt_in ?? null}
+        canEdit={canHandleOrders(profile.role)}
+      />
 
       <section className="card stack reveal">
         <div className="page-head" style={{ alignItems: "center" }}>

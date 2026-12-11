@@ -21,6 +21,8 @@ export type Order = {
   status: OrderStatus;
   total: number;
   invoice_id: string | null;
+  /** Customer agreed to WhatsApp order updates: true, false (said no) or null (not asked). */
+  whatsapp_opt_in?: boolean | null;
   created_at: string;
   updated_at: string;
 };
