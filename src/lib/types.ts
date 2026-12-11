@@ -23,6 +23,8 @@ export type Order = {
   invoice_id: string | null;
   /** Customer agreed to WhatsApp order updates: true, false (said no) or null (not asked). */
   whatsapp_opt_in?: boolean | null;
+  /** When the retention policy deleted the order's customer files (null while they are kept). */
+  files_purged_at?: string | null;
   created_at: string;
   updated_at: string;
 };
