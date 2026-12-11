@@ -73,6 +73,8 @@ Example values for Meta's review: `{{1}}` = منى, `{{2}}` = MS-ABC12345, `{{3}
 
 The website no longer writes to Storage with the anon key (migration `20261211200000_upload_rate_limits.sql` removes that policy). For each photo the browser calls `POST /api/uploads/sign` here (public, no login, only from `WEBSITE_URL`), gets a signed upload URL for one path (valid 2 hours, no overwrite) and PUTs the file to Storage. The bucket's 30 MB and image-type limits still apply.
 
+**Deploy order (breaking for an older website):** once `20261211200000_upload_rate_limits.sql` is applied, a website build that still uploads with the anon key can no longer upload any photo. Deploy this app with `WEBSITE_URL` set and the website version that uses `/api/uploads/sign` (mystudio-web PR 8) **before** running this migration on a database that a live website already uses. For a brand-new production database (no website live yet) the order doesn't matter.
+
 Limits, checked in the database by `upload_grant()` per client (HMAC of the IP; an IPv6 /64 counts as one client) and per upload folder:
 
 | Limit | Value | What the customer sees |
