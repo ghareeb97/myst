@@ -28,6 +28,8 @@ export type Order = {
   /** Short number the walk-in customer says at the counter, unique on counter_day (the studio's date, YYYY-MM-DD). */
   counter_code?: string | null;
   counter_day?: string | null;
+  /** When the retention policy deleted the order's customer files (null while they are kept). */
+  files_purged_at?: string | null;
   created_at: string;
   updated_at: string;
 };

@@ -22,6 +22,14 @@ export function formatDate(iso: string): string {
   }).format(new Date(iso));
 }
 
+/** Day of a timestamp in the shop's time zone (APP_TIMEZONE), e.g. "11 Dec 2026". */
+export function formatDay(iso: string): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    dateStyle: "medium",
+    timeZone: process.env.APP_TIMEZONE ?? "Africa/Cairo"
+  }).format(new Date(iso));
+}
+
 /** Format a date string (YYYY-MM-DD) for display */
 export function formatDateOnly(date: string): string {
   return new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" }).format(
