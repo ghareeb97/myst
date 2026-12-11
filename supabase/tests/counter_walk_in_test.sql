@@ -7,7 +7,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
 
-select plan(35);
+select plan(36);
 
 -- ── Fixtures (as postgres) ────────────────────────────────────────────────────
 -- C1 = walk-in, C2 = walk-in that asked for delivery, C3 = normal order (old 8-argument call),
@@ -175,6 +175,12 @@ select throws_ok(
   $$insert into public.orders (code, upload_id, customer_name, customer_phone, delivery_method, payment_method, total, counter_code)
     values ('MS-TESTDEL2', gen_random_uuid(), 'X', '01001234567', 'pickup', 'pay_at_pickup', 0, '777')$$,
   '23514', null, 'a normal order can''t carry a counter code'
+);
+select throws_ok(
+  $$insert into public.orders (code, upload_id, customer_name, customer_phone, delivery_method, payment_method, total,
+                               walk_in, counter_code, counter_day)
+    values ('MS-TESTNUL1', gen_random_uuid(), 'X', '01001234567', 'pickup', 'pay_at_pickup', 0, true, null, date '2001-01-03')$$,
+  '23514', null, 'a walk-in must have a counter code'
 );
 
 -- On a day with every 3-digit code but 555 taken, the next code is 555; then codes get a 4th digit.

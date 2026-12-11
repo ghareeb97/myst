@@ -18,6 +18,18 @@ export function studioDay(now: Date = new Date(), timeZone: string = process.env
   return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
+/**
+ * The studio day as the database sees it (studio_today(), from settings.timezone), so the walk-in queue and
+ * counter-code search use the same date submit_order stamped on the order. Falls back to studioDay() if the RPC
+ * is unavailable.
+ */
+export async function databaseStudioDay(supabase: {
+  rpc: (fn: "studio_today") => PromiseLike<{ data: unknown; error: unknown }>;
+}): Promise<string> {
+  const { data, error } = await supabase.rpc("studio_today");
+  return !error && typeof data === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data) ? data : studioDay();
+}
+
 export type OrderSearch = { kind: "counter"; code: string } | { kind: "text"; text: string } | null;
 
 /**

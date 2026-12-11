@@ -18,7 +18,8 @@ alter table public.orders
 -- Walk-ins are pickup orders with a code for the studio day they were placed on; other orders have neither.
 alter table public.orders add constraint orders_walk_in_shape check (
   (not walk_in and counter_code is null and counter_day is null)
-  or (walk_in and delivery_method = 'pickup' and counter_code ~ '^[0-9]{3,4}$' and counter_day is not null)
+  or (walk_in and delivery_method = 'pickup' and counter_code is not null and counter_code ~ '^[0-9]{3,4}$'
+      and counter_day is not null)
 );
 
 -- A code is used once per studio day (so it is also unique among the day's open walk-ins).

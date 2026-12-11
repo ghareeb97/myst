@@ -3,7 +3,7 @@ import type { Route } from "next";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { requireAuth } from "@/lib/auth";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
-import { parseOrderSearch, studioDay } from "@/lib/counter";
+import { databaseStudioDay, parseOrderSearch } from "@/lib/counter";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import { ORDER_STATUSES, orderStatusChip, orderStatusLabel, summarizeOrderItems } from "@/lib/orders";
 import type { OrderStatus } from "@/lib/types";
@@ -31,9 +31,9 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
     sp.status === "walkin" ? "walkin" : ORDER_STATUSES.includes(sp.status as OrderStatus) ? (sp.status as OrderStatus) : "open";
   // Today's open walk-ins, oldest first (the queue at the counter); a counter-code search looks there too.
   const queue = !search && filter === "walkin";
-  const today = studioDay();
 
   const supabase = await createSupabaseServerClient();
+  const today = await databaseStudioDay(supabase);
   let query = supabase
     .from("orders")
     .select(

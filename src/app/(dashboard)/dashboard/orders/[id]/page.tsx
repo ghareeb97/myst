@@ -6,7 +6,7 @@ import { canConfirmOrders, canHandleOrders } from "@/lib/authz";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import { formatCurrency, formatDateTime } from "@/lib/format";
-import { studioDay } from "@/lib/counter";
+import { databaseStudioDay } from "@/lib/counter";
 import {
   boxGiftNo,
   designPhotos,
@@ -81,6 +81,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
 
   if (!order) notFound();
   const o = order as Order & { invoices: unknown };
+  const today = o.walk_in ? await databaseStudioDay(supabase) : null;
   const lines = (items ?? []) as (OrderItem & { products: unknown })[];
   const invoice = pickSingleRelation<{ invoice_number?: string }>(o.invoices);
 
@@ -131,7 +132,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
         </div>
         {o.walk_in && o.counter_code ? (
           <div className="counter-badge" aria-label={`Counter number ${o.counter_code}`}>
-            <span className="label">{o.counter_day === studioDay() ? "Counter number" : `Counter number on ${o.counter_day}`}</span>
+            <span className="label">{o.counter_day === today ? "Counter number" : `Counter number on ${o.counter_day}`}</span>
             <span className="counter-code" dir="ltr">
               {o.counter_code}
             </span>
