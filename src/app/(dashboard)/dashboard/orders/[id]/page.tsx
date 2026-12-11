@@ -30,6 +30,7 @@ import {
   type OrderPayment,
 } from "@/lib/payments/labels";
 import { OrderActions } from "@/components/OrderActions";
+import { purgedNotice } from "@/lib/retention";
 import type { Order, OrderItem } from "@/lib/types";
 
 function pickSingleRelation<T>(value: unknown): T | null {
@@ -50,7 +51,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     supabase
       .from("orders")
       .select(
-        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, created_at, updated_at, invoices:invoice_id(invoice_number)"
+        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, files_purged_at, created_at, updated_at, invoices:invoice_id(invoice_number)"
       )
       .eq("id", id)
       .single(),
@@ -90,7 +91,9 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     ...(l.file_path ? [l.file_path] : []),
     ...designPhotos(l.design).map((p) => p.path),
   ]);
-  const { data: signed } = filePaths.length
+  // After the retention purge the files are gone: no signed links, a notice instead of broken thumbnails.
+  const purged = o.files_purged_at ?? null;
+  const { data: signed } = filePaths.length && !purged
     ? await admin.storage.from("order-uploads").createSignedUrls(filePaths, 600)
     : { data: [] };
   const urlByPath = new Map((signed ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl]));
@@ -260,13 +263,18 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
             <span className="muted" style={{ fontSize: "0.85rem" }}>
               {summarizeOrderItems(lines)}
             </span>
-            {filePaths.length ? (
+            {filePaths.length && !purged ? (
               <a className="btn sm" href={`/api/orders/${o.id}/zip`}>
                 Download all (zip)
               </a>
             ) : null}
           </div>
         </div>
+        {purged ? (
+          <p className="help-text" role="status">
+            <strong>{purgedNotice(purged)}.</strong> The order details below are kept.
+          </p>
+        ) : null}
         <div className="table-wrap">
           <table className="responsive-table">
             <thead>
@@ -341,7 +349,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL, not worth next/image config
                         <img className="order-thumb" src={url} alt={l.design ? "Print file" : l.file_name ?? "Photo"} loading="lazy" />
                       ) : (
-                        <span className="muted">{l.file_path ? "Missing file" : "No photo"}</span>
+                        <span className="muted">{!l.file_path ? "No photo" : purged ? "Deleted" : "Missing file"}</span>
                       )}
                     </td>
                     <td data-label="Item">
@@ -371,7 +379,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                               <strong>Print file</strong>
                             </a>
                           ) : (
-                            <span className="muted">Print file missing</span>
+                            <span className="muted">Print file {purged ? "deleted" : "missing"}</span>
                           )}
                           {designPhotos(l.design).map((p) => {
                             const originalUrl = urlByPath.get(p.path);
@@ -389,7 +397,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                               </a>
                             ) : (
                               <span key={p.path} className="muted">
-                                {label} missing
+                                {label} {purged ? "deleted" : "missing"}
                               </span>
                             );
                           })}
@@ -437,7 +445,9 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                           ? ` (order total was ${formatCurrency(Number(d.order_total ?? 0))}; prices changed since ordering)`
                           : ""
                       }`
-                    : (paymentEventText(e.action, d) ?? e.action);
+                    : e.action === "files_purged"
+                      ? `${purgedNotice(e.created_at)}: ${Number(d.files ?? 0)} ${Number(d.files) === 1 ? "file" : "files"}, ${Number(d.retention_days ?? 0)} days after the order closed`
+                      : (paymentEventText(e.action, d) ?? e.action);
             return (
               <li key={e.id} className="help-text">
                 <strong>{formatDateTime(e.created_at)}</strong> · {text}

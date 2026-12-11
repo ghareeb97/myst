@@ -17,6 +17,7 @@ import {
 } from "@/lib/orders";
 import type { GiftDesign, OrderItemKind } from "@/lib/types";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { purgedNotice } from "@/lib/retention";
 
 /** Most bytes the zip keeps in memory for files that later lines use again. */
 const ZIP_CACHE_LIMIT_BYTES = 40 * 1024 * 1024;
@@ -44,7 +45,7 @@ export async function GET(_request: Request, context: Context) {
   const admin = createSupabaseAdminClient();
 
   const [{ data: order }, { data: items }] = await Promise.all([
-    admin.from("orders").select("code").eq("id", id).single(),
+    admin.from("orders").select("code, files_purged_at").eq("id", id).single(),
     admin
       .from("order_items")
       .select("id, kind, size_cm, gift_slug, personal_text, quantity, file_path, file_name, design, parent_id, box_pos, box_size, occasion, box_name, card_text")
@@ -55,6 +56,13 @@ export async function GET(_request: Request, context: Context) {
 
   if (!order || !items?.length) {
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
+  }
+  if (order.files_purged_at) {
+    // 410 Gone: the files existed and were deleted on purpose, unlike a missing order.
+    return NextResponse.json(
+      { error: `${purgedNotice(order.files_purged_at)}. Order ${order.code} has no files to download.` },
+      { status: 410 }
+    );
   }
 
   const stream = new ReadableStream<Uint8Array>({
