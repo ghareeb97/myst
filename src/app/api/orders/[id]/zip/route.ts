@@ -3,15 +3,19 @@ import { Zip, ZipPassThrough } from "fflate";
 import { requireApiUser } from "@/lib/apiAuth";
 import { canHandleOrders } from "@/lib/authz";
 import {
+  boxGiftNo,
+  boxLabel,
   countFileUses,
   designPhotos,
   designSummary,
+  groupOrderLines,
+  occasionLabel,
   zipDesignName,
   zipEntryName,
   zipItemTag,
   zipOriginalName,
 } from "@/lib/orders";
-import type { GiftDesign } from "@/lib/types";
+import type { GiftDesign, OrderItemKind } from "@/lib/types";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
 /** Most bytes the zip keeps in memory for files that later lines use again. */
@@ -24,7 +28,9 @@ type Context = {
 /**
  * Streams every photo of an order (prints and gift photos) as one zip, plus GIFT_TEXT.txt with the names
  * or phrases customers want on their gifts. A designed gift adds its print file (NN_tag_xQ_design.jpg) and the
- * customer's originals (NN_tag_original-K_name), and GIFT_TEXT.txt notes the design. Files are stored, not recompressed (JPEGs don't shrink),
+ * customer's originals (NN_tag_original-K_name), and GIFT_TEXT.txt notes the design. A gift box's gifts are numbered
+ * NN-K (box line, place in the box) and BOXES.txt lists each box with its size, wrap and card message.
+ * Files are stored, not recompressed (JPEGs don't shrink),
  * and downloaded one at a time so memory stays at roughly one photo.
  */
 export async function GET(_request: Request, context: Context) {
@@ -41,7 +47,7 @@ export async function GET(_request: Request, context: Context) {
     admin.from("orders").select("code").eq("id", id).single(),
     admin
       .from("order_items")
-      .select("kind, size_cm, gift_slug, personal_text, quantity, file_path, file_name, design")
+      .select("id, kind, size_cm, gift_slug, personal_text, quantity, file_path, file_name, design, parent_id, box_pos, box_size, occasion, box_name, card_text")
       .eq("order_id", id)
       .order("line_no", { ascending: true, nullsFirst: false })
       .order("created_at")
@@ -98,29 +104,58 @@ export async function GET(_request: Request, context: Context) {
         entry.push(bytes, true);
       };
 
-      for (const [index, item] of items.entries()) {
+      type Item = (typeof items)[number] & { kind: OrderItemKind };
+      const boxes: string[] = [];
+
+      // One gift or print line; no = its line number ("01", or "02-3" for the 3rd gift of box line 2).
+      const addLine = async (item: Item, no: number | string) => {
         const tag = zipItemTag(item);
         const design = item.design as GiftDesign | null;
         const originals = designPhotos(design);
+        const label = typeof no === "string" ? no : String(no + 1).padStart(2, "0");
         if (item.kind === "gift") {
-          giftText.push(`${String(index + 1).padStart(2, "0")}_${tag}_x${item.quantity}: ${item.personal_text ?? "(no text)"}${item.file_path ? "" : " (no photo)"}`);
+          giftText.push(`${label}_${tag}_x${item.quantity}: ${item.personal_text ?? "(no text)"}${item.file_path ? "" : " (no photo)"}`);
           if (design) {
             giftText.push(
-              `    design: ${designSummary(design)} · print file ${zipDesignName(index, tag, item.quantity, item.file_path ?? "")}` +
+              `    design: ${designSummary(design)} · print file ${zipDesignName(no, tag, item.quantity, item.file_path ?? "")}` +
                 (originals.length ? ` · ${originals.length} ${originals.length === 1 ? "original" : "originals"}` : "")
             );
           }
         }
-        if (!item.file_path) continue;
+        if (!item.file_path) return;
         if (design) {
           // Designed gift: the print-ready render, then the customer's originals.
-          await addFile(item.file_path, zipDesignName(index, tag, item.quantity, item.file_path), item.file_name ?? item.file_path);
+          await addFile(item.file_path, zipDesignName(no, tag, item.quantity, item.file_path), item.file_name ?? item.file_path);
           for (const p of originals) {
-            await addFile(p.path, zipOriginalName(index, tag, p.slot, p.file_name, p.path), p.file_name ?? p.path);
+            await addFile(p.path, zipOriginalName(no, tag, p.slot, p.file_name, p.path), p.file_name ?? p.path);
           }
         } else {
-          await addFile(item.file_path, zipEntryName(index, tag, item.quantity, item.file_name, item.file_path), item.file_name ?? item.file_path);
+          await addFile(item.file_path, zipEntryName(no, tag, item.quantity, item.file_name, item.file_path), item.file_name ?? item.file_path);
         }
+      };
+
+      for (const group of groupOrderLines(items as Item[])) {
+        const item = group.line;
+        if (item.kind !== "box") {
+          await addLine(item, group.no - 1);
+          continue;
+        }
+        boxes.push(
+          [
+            `${String(group.no).padStart(2, "0")}: ${boxLabel(item)} · ${occasionLabel(item.occasion)}${item.box_name ? ` · ${item.box_name}` : ""}`,
+            `    wrap: ${group.wrap ? "yes" : "no"} · gifts: ${group.gifts.map((g, k) => boxGiftNo(group.no, g.box_pos ?? k + 1)).join(", ")}`,
+            `    card: ${item.card_text ? `\n${item.card_text.split("\n").map((l: string) => `      ${l}`).join("\n")}` : "(no card)"}`,
+          ].join("\n")
+        );
+        for (const [k, gift] of group.gifts.entries()) {
+          await addLine(gift, boxGiftNo(group.no, gift.box_pos ?? k + 1));
+        }
+      }
+
+      if (boxes.length) {
+        const note = new ZipPassThrough("BOXES.txt");
+        zip.add(note);
+        note.push(new TextEncoder().encode(`Gift boxes: put gifts NN-1, NN-2… in box NN with its card\n${boxes.join("\n")}\n`), true);
       }
 
       if (giftText.length) {

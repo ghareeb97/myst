@@ -21,13 +21,18 @@ export type Order = {
   status: OrderStatus;
   total: number;
   invoice_id: string | null;
+  /** Customer agreed to WhatsApp order updates: true, false (said no) or null (not asked). */
+  whatsapp_opt_in?: boolean | null;
   created_at: string;
   updated_at: string;
 };
 
+export type OrderItemKind = "print" | "gift" | "box" | "wrap";
+
 export type OrderItem = {
   id: string;
-  kind: "print" | "gift";
+  /** box = a gift box (its gifts and wrap point at it through parent_id); wrap = that box's gift wrap. */
+  kind: OrderItemKind;
   /** Print size; null for gifts. */
   size_cm: string | null;
   /** Website gift slug (online_gift_products); null for prints. */
@@ -42,6 +47,15 @@ export type OrderItem = {
   file_name: string | null;
   /** How the customer built the gift in the website's designer; null for prints and older gift lines. */
   design: GiftDesign | null;
+  /** The box row this gift or wrap belongs to; null outside boxes. */
+  parent_id?: string | null;
+  /** 1..6: the gift's place in its box. */
+  box_pos?: number | null;
+  /** Box rows only: S/M/L, the website's occasion id, the ready-made box it started from, the card message. */
+  box_size?: string | null;
+  occasion?: string | null;
+  box_name?: string | null;
+  card_text?: string | null;
 };
 
 /** One original photo placed in a gift design (crop: x/y -1..1 pan, s 1..5 zoom). */

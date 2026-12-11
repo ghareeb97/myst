@@ -1579,6 +1579,22 @@ a.kpi-card:hover {
   display: block;
 }
 
+/* Gift boxes: the box row stands out, its wrap and gifts sit indented under it. */
+.order-box td {
+  background: var(--surface-2);
+  border-top: 2px solid var(--warning-500);
+}
+
+.order-box-item td:first-child,
+.order-box-item td:nth-child(3) {
+  padding-inline-start: 24px;
+}
+
+.order-card {
+  white-space: pre-line;
+  font-weight: 600;
+}
+
 .order-actions {
   display: flex;
   flex-wrap: wrap;

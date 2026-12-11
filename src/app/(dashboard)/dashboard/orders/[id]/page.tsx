@@ -7,9 +7,12 @@ import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import { formatCurrency, formatDateTime } from "@/lib/format";
 import {
+  boxGiftNo,
   designPhotos,
   designSummary,
+  groupOrderLines,
   nextStatuses,
+  occasionLabel,
   orderItemLabel,
   orderStatusChip,
   orderStatusLabel,
@@ -47,14 +50,14 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     supabase
       .from("orders")
       .select(
-        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, created_at, updated_at, invoices:invoice_id(invoice_number)"
+        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, created_at, updated_at, invoices:invoice_id(invoice_number)"
       )
       .eq("id", id)
       .single(),
     supabase
       .from("order_items")
       .select(
-        "id, kind, size_cm, gift_slug, personal_text, quantity, unit_price, line_total, file_path, file_name, design, products:product_id(name)"
+        "id, kind, size_cm, gift_slug, personal_text, quantity, unit_price, line_total, file_path, file_name, design, parent_id, box_pos, box_size, occasion, box_name, card_text, products:product_id(name)"
       )
       .eq("order_id", id)
       .order("line_no", { ascending: true, nullsFirst: false })
@@ -66,7 +69,9 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
       .order("created_at", { ascending: false }),
     supabase
       .from("whatsapp_outbox")
-      .select("id, event, to_phone, body, status, error, created_at, sent_at")
+      .select(
+        "id, event, to_phone, body, tracking_url, status, error, attempts, next_attempt_at, created_at, sent_at, delivered_at, read_at, failed_at"
+      )
       .eq("order_id", id)
       .order("created_at", { ascending: false }),
     // Online payment attempts (Paymob). Staff can read every column but the client secret.
@@ -90,10 +95,22 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     : { data: [] };
   const urlByPath = new Map((signed ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl]));
 
-  const hasGifts = lines.some((l) => l.kind === "gift");
+  const hasGifts = lines.some((l) => l.kind !== "print");
   const payments = (paymentRows ?? []) as OrderPayment[];
   const payment = currentPayment(payments);
   const offlineMethod = o.payment_method === "cash_on_delivery" ? "Cash on delivery" : "Pay at pickup";
+  // Lines in the customer's order; a box row is followed by its wrap and its gifts (numbered 2-1, 2-2…).
+  type Line = (typeof lines)[number];
+  type Row = { l: Line; no: string; inBox: boolean; box?: { wrap: Line | null; gifts: Line[]; no: number } };
+  const rows: Row[] = groupOrderLines(lines).flatMap((g): Row[] =>
+    g.line.kind !== "box"
+      ? [{ l: g.line, no: String(g.no), inBox: false }]
+      : [
+          { l: g.line, no: String(g.no), inBox: false, box: { wrap: g.wrap, gifts: g.gifts, no: g.no } },
+          ...(g.wrap ? [{ l: g.wrap, no: "", inBox: true }] : []),
+          ...g.gifts.map((gift, k) => ({ l: gift, no: boxGiftNo(g.no, gift.box_pos ?? k + 1).replace(/^0/, ""), inBox: true })),
+        ]
+  );
 
   return (
     <div className="page">
@@ -228,7 +245,13 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
         </section>
       ) : null}
 
-      <CustomerMessages rows={(messages ?? []) as OutboxRow[]} deliveryMethod={o.delivery_method} />
+      <CustomerMessages
+        orderId={o.id}
+        rows={(messages ?? []) as OutboxRow[]}
+        deliveryMethod={o.delivery_method}
+        optIn={o.whatsapp_opt_in ?? null}
+        canEdit={canHandleOrders(profile.role)}
+      />
 
       <section className="card stack reveal">
         <div className="page-head" style={{ alignItems: "center" }}>
@@ -251,7 +274,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                 <th>#</th>
                 <th>Photo</th>
                 <th>Item</th>
-                {hasGifts ? <th>Text on gift</th> : null}
+                {hasGifts ? <th>Text on gift / card</th> : null}
                 <th>{hasGifts ? "Qty" : "Copies"}</th>
                 <th>Unit</th>
                 <th>Line total</th>
@@ -259,12 +282,60 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
               </tr>
             </thead>
             <tbody>
-              {lines.map((l, idx) => {
+              {rows.map(({ l, no, inBox, box }) => {
+                if (box) {
+                  const boxTotal = [l, box.wrap, ...box.gifts].reduce((sum, x) => sum + Number(x?.line_total ?? 0), 0);
+                  return (
+                    <tr key={l.id} className="order-box">
+                      <td data-label="#">{no}</td>
+                      <td data-label="Photo">
+                        <span className="chip warning">Box</span>
+                      </td>
+                      <td data-label="Item">
+                        <strong>{orderItemLabel(l)}</strong>
+                        <span className="muted" style={{ display: "block", fontSize: "0.85rem" }}>
+                          {occasionLabel(l.occasion)}
+                          {l.box_name ? (
+                            <>
+                              {" · "}
+                              <span dir="auto">{l.box_name}</span>
+                            </>
+                          ) : null}
+                          {` · ${box.gifts.length} ${box.gifts.length === 1 ? "gift" : "gifts"}`}
+                          {box.wrap ? " · gift wrap" : " · no wrap"}
+                        </span>
+                      </td>
+                      <td data-label="Card">
+                        {l.card_text ? (
+                          <span className="order-card" dir="auto">
+                            <span className="muted">Card: </span>
+                            {l.card_text}
+                          </span>
+                        ) : (
+                          <span className="muted">No card</span>
+                        )}
+                      </td>
+                      <td data-label="Qty">1</td>
+                      <td data-label="Unit">{formatCurrency(l.unit_price)}</td>
+                      <td data-label="Line total">
+                        {formatCurrency(l.line_total)}
+                        <span className="muted" style={{ display: "block", fontSize: "0.85rem" }}>
+                          Box total {formatCurrency(boxTotal)}
+                        </span>
+                      </td>
+                      <td data-label="File">
+                        <span className="muted">
+                          Gifts {box.no}-1 to {box.no}-{box.gifts.length}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                }
                 const url = l.file_path ? urlByPath.get(l.file_path) : undefined;
                 const product = pickSingleRelation<{ name?: string }>(l.products);
                 return (
-                  <tr key={l.id}>
-                    <td data-label="#">{idx + 1}</td>
+                  <tr key={l.id} className={inBox ? "order-box-item" : undefined}>
+                    <td data-label="#">{no}</td>
                     <td data-label="Photo">
                       {url ? (
                         // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL, not worth next/image config
@@ -274,7 +345,8 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                       )}
                     </td>
                     <td data-label="Item">
-                      {l.kind === "gift" ? <span className="chip accent">Gift</span> : null}{" "}
+                      {inBox ? <span aria-hidden="true">↳ </span> : null}
+                      {l.kind === "gift" && !inBox ? <span className="chip accent">Gift</span> : null}{" "}
                       {orderItemLabel(l, product?.name)}
                       {l.design ? (
                         <span className="muted" style={{ display: "block", fontSize: "0.85rem" }}>
@@ -351,6 +423,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                       ? [
                           Number(d.prints) ? `${d.prints} ${Number(d.prints) === 1 ? "photo" : "photos"}` : null,
                           Number(d.gifts) ? `${d.gifts} ${Number(d.gifts) === 1 ? "gift line" : "gift lines"}` : null,
+                          Number(d.boxes) ? `${d.boxes} ${Number(d.boxes) === 1 ? "gift box" : "gift boxes"}` : null,
                         ]
                           .filter(Boolean)
                           .join(", ")

@@ -1,9 +1,13 @@
+import { MetaCloudProvider, metaConfigFromEnv } from "@/lib/whatsapp/meta";
+
 /**
  * The seam between the outbox and whoever actually delivers WhatsApp messages.
  *
- * Today only the "log" provider exists: it records that a message would have gone out and sends nothing.
- * To go live, add a provider (Meta WhatsApp Cloud API, or a BSP such as Twilio) that implements
- * `WhatsAppProvider`, register it in `getWhatsAppProvider`, and set WHATSAPP_PROVIDER. See docs/WHATSAPP.md.
+ * WHATSAPP_PROVIDER picks one:
+ * - unset / "log" (default): sends nothing, logs a masked line; staff send by hand from the order page.
+ * - "meta": WhatsApp Business Cloud API (src/lib/whatsapp/meta.ts). Needs WHATSAPP_ACCESS_TOKEN and
+ *   WHATSAPP_PHONE_NUMBER_ID; without them it falls back to log-only with a warning.
+ * See docs/WHATSAPP.md and DEPLOY.md.
  */
 export type OutgoingMessage = {
   /** International number without "+", e.g. 201012345678. */
@@ -11,6 +15,8 @@ export type OutgoingMessage = {
   template: string;
   language: string;
   params: string[];
+  /** URL button suffix values (the order code). */
+  buttonParams?: string[];
   /** Rendered text, for providers or logs that want it. Templates are sent by name + params. */
   body: string;
 };
@@ -18,7 +24,8 @@ export type OutgoingMessage = {
 export type SendResult =
   | { status: "sent"; providerMessageId: string | null }
   | { status: "logged" }
-  | { status: "failed"; error: string };
+  /** `retryable`: a temporary problem where the provider surely did not send it (rate limit, outage). */
+  | { status: "failed"; error: string; retryable?: boolean };
 
 export interface WhatsAppProvider {
   readonly name: string;
@@ -44,12 +51,17 @@ export class LogOnlyProvider implements WhatsAppProvider {
 }
 
 /**
- * Provider from WHATSAPP_PROVIDER. Unset or "log" gives the log-only provider. An unknown value also falls
- * back to log-only (with a warning) so a typo can never break status changes at the counter.
+ * Provider from WHATSAPP_PROVIDER. Unset or "log" gives the log-only provider. An unknown value, or "meta"
+ * without its credentials, also falls back to log-only (with a warning) so a typo can never break status
+ * changes at the counter.
  */
 export function getWhatsAppProvider(env: Record<string, string | undefined> = process.env): WhatsAppProvider {
   const choice = (env.WHATSAPP_PROVIDER ?? "log").trim().toLowerCase();
-  if (choice !== "log" && choice !== "") {
+  if (choice === "meta") {
+    const config = metaConfigFromEnv(env);
+    if (config) return new MetaCloudProvider(config);
+    console.warn("[whatsapp] WHATSAPP_PROVIDER=meta but WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID is missing; messages will be logged, not sent.");
+  } else if (choice !== "log" && choice !== "") {
     console.warn(`[whatsapp] Unknown WHATSAPP_PROVIDER "${choice}"; messages will be logged, not sent.`);
   }
   return new LogOnlyProvider();

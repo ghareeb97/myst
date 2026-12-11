@@ -21,7 +21,7 @@ export default async function OrdersPage({ searchParams }: OrdersPageProps) {
   let query = supabase
     .from("orders")
     .select(
-      "id, code, customer_name, customer_phone, delivery_method, status, total, invoice_id, created_at, order_items(kind, quantity)"
+      "id, code, customer_name, customer_phone, delivery_method, status, total, invoice_id, created_at, order_items(kind, quantity, parent_id)"
     )
     .order("created_at", { ascending: false })
     .limit(300);
