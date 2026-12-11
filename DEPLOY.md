@@ -39,7 +39,7 @@ Only needed when `WHATSAPP_PROVIDER=meta`. All of these are **server-only**: nev
 | `WHATSAPP_TEMPLATE_RECEIVED`, `WHATSAPP_TEMPLATE_IN_PROGRESS`, `WHATSAPP_TEMPLATE_READY_PICKUP`, `WHATSAPP_TEMPLATE_OUT_FOR_DELIVERY`, `WHATSAPP_TEMPLATE_DELIVERED`, `WHATSAPP_TEMPLATE_CANCELLED` | Optional. Only if Meta makes you use other template names than the defaults in the table below (lowercase letters, digits, underscores). |
 | `WHATSAPP_TRACKING_BUTTON` | Optional. Default `on`: messages include the order code for the templates' "تابع الطلب" button. Set `off` only if the templates were approved **without** that button, otherwise Meta rejects every message. |
 | `WHATSAPP_MAX_ATTEMPTS` | Optional. Tries per message before giving up on temporary errors (rate limits, Meta outages), default `5`. Waits 1, 2, 4, 8 … minutes between tries (at most 6 hours). |
-| `MYSTUDIO_WEBSITE_URL` | The public website's address, e.g. `https://mystudio.example`. Used for the tracking link in messages staff send by hand. |
+| `MYSTUDIO_WEBSITE_URL` | The public website's address, e.g. `https://mystudio.example`. Used for the tracking link in messages staff send by hand, and for the counter QR sign (Online Orders → Counter QR sign), which points at `<MYSTUDIO_WEBSITE_URL>/counter`. Falls back to `WEBSITE_URL`; without either, production shows no QR code. Set it before printing the sign. |
 
 **Owner's steps at Meta** (one time):
 

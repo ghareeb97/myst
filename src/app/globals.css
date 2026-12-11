@@ -1600,3 +1600,190 @@ a.kpi-card:hover {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+
+/* ─── QR at the counter (walk-in orders) ───────────────────── */
+.counter-code {
+  font-family: var(--font-display), sans-serif;
+  font-size: 1.9rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+a.counter-code:hover {
+  color: var(--accent-500);
+}
+
+.counter-badge {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 10px 18px;
+  border: 2px solid var(--accent-500);
+  border-radius: var(--radius-md, 12px);
+  background: #ffffff;
+}
+
+.counter-badge .label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.counter-badge .counter-code {
+  font-size: 2.6rem;
+}
+
+.sign-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.sign-preview {
+  overflow-x: auto;
+  padding: var(--space-3) 0;
+}
+
+/* The sign itself, in real paper units: --u is 1mm on A5 and scales up for A4. */
+.counter-sign {
+  --u: 1mm;
+  --bronze: #7d582b;
+  --ink: #16130f;
+  --body: #4a453e;
+  --line: #e7e1d8;
+  box-sizing: border-box;
+  width: calc(148 * var(--u));
+  height: calc(210 * var(--u));
+  margin: 0 auto;
+  padding: calc(12 * var(--u)) calc(12 * var(--u)) calc(10 * var(--u));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: calc(4 * var(--u));
+  background: #ffffff;
+  color: var(--ink);
+  border: calc(1.6 * var(--u)) solid var(--bronze);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  font-family: var(--font-sign-body), "Cairo", sans-serif;
+  text-align: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.counter-sign.is-a4 {
+  --u: 1.4142mm;
+}
+
+.counter-sign .sign-brand {
+  margin: 0;
+  font-family: var(--font-sign-heading), "Amiri", serif;
+  font-size: calc(13 * var(--u));
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--bronze);
+}
+
+.counter-sign .sign-since {
+  margin: calc(1 * var(--u)) 0 0;
+  font-size: calc(3.6 * var(--u));
+  color: var(--body);
+}
+
+.counter-sign .sign-title {
+  margin: 0;
+  font-size: calc(8.4 * var(--u));
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.counter-sign .sign-sub {
+  margin: calc(1.5 * var(--u)) 0 0;
+  font-size: calc(5.4 * var(--u));
+  font-weight: 700;
+  color: var(--bronze);
+}
+
+.counter-sign .sign-qr {
+  width: calc(72 * var(--u));
+  height: calc(72 * var(--u));
+  padding: calc(2.5 * var(--u));
+  border: calc(0.6 * var(--u)) solid var(--line);
+  border-radius: calc(4 * var(--u));
+  background: #ffffff;
+}
+
+.counter-sign .sign-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.counter-sign .sign-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: calc(3 * var(--u));
+  width: 100%;
+}
+
+.counter-sign .sign-steps li {
+  display: grid;
+  justify-items: center;
+  gap: calc(1.5 * var(--u));
+  font-size: calc(3.7 * var(--u));
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--body);
+}
+
+.counter-sign .sign-step-no {
+  display: inline-grid;
+  place-items: center;
+  width: calc(8 * var(--u));
+  height: calc(8 * var(--u));
+  border-radius: 999px;
+  background: var(--bronze);
+  color: #ffffff;
+  font-size: calc(4.4 * var(--u));
+  font-weight: 800;
+}
+
+.counter-sign .sign-url {
+  margin: 0;
+  font-size: calc(3.8 * var(--u));
+  color: var(--body);
+}
+
+.counter-sign .sign-url bdi {
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+
+  .counter-sign,
+  .counter-sign * {
+    visibility: visible;
+  }
+
+  .counter-sign {
+    position: fixed;
+    inset: 0;
+    margin: 0;
+    box-shadow: none;
+  }
+}

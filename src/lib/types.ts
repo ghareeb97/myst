@@ -23,6 +23,11 @@ export type Order = {
   invoice_id: string | null;
   /** Customer agreed to WhatsApp order updates: true, false (said no) or null (not asked). */
   whatsapp_opt_in?: boolean | null;
+  /** Placed from the QR sign in the studio (always pickup, prints only). */
+  walk_in?: boolean;
+  /** Short number the walk-in customer says at the counter, unique on counter_day (the studio's date, YYYY-MM-DD). */
+  counter_code?: string | null;
+  counter_day?: string | null;
   created_at: string;
   updated_at: string;
 };
