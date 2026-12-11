@@ -6,7 +6,8 @@ import {
   useContext,
   useEffect,
   useReducer,
-  useRef
+  useRef,
+  useSyncExternalStore
 } from "react";
 import { createPortal } from "react-dom";
 
@@ -119,6 +120,20 @@ function ToastItem({
   );
 }
 
+// Nothing to subscribe to: the value only differs between server and client.
+const noopSubscribe = () => () => {};
+
+// False during SSR and the hydration render, true afterwards, so the portal
+// (which needs document.body) never makes the first client render differ
+// from the server HTML.
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    noopSubscribe,
+    () => true,
+    () => false
+  );
+}
+
 function ToastRegion({
   toasts,
   onRemove
@@ -126,7 +141,8 @@ function ToastRegion({
   toasts: Toast[];
   onRemove: (id: number) => void;
 }) {
-  if (typeof document === "undefined") return null;
+  const isClient = useIsClient();
+  if (!isClient) return null;
 
   return createPortal(
     <div className="toast-region" aria-label="Notifications">
