@@ -23,7 +23,8 @@ Set these in Vercel Project Settings -> Environment Variables:
 | `PAYMOB_SECRET_KEY`, `PAYMOB_PUBLIC_KEY`, `PAYMOB_HMAC_SECRET`, `PAYMOB_INTEGRATION_IDS` | Online payments (Paymob). Leave unset until the owner has a merchant account: the public routes `/api/pay/paymob/start` and `/api/pay/paymob/webhook` then answer 404. Integration ids are comma-separated. See `docs/PAYMENTS.md`. |
 | `PAYMOB_BILLING_EMAIL` | Email sent to Paymob as billing email (customers don't give one), e.g. the studio's address. |
 | `MYST_PUBLIC_URL` | This app's public origin, e.g. `https://myst.vercel.app`. Paymob posts payment callbacks to `<MYST_PUBLIC_URL>/api/pay/paymob/webhook`. |
-| `WEBSITE_URL` | The website's origin, e.g. `https://mystudioeg.com`. Customers return to `<WEBSITE_URL>/order/<code>` after paying. |
+| `WEBSITE_URL` | **Required for website uploads.** The website's origin, e.g. `https://mystudioeg.com` (no path). Only this origin may call `/api/uploads/sign` (photo uploads, section 2b); without it that route answers 404 and customers can't upload. Customers also return to `<WEBSITE_URL>/order/<code>` after paying online. |
+| `UPLOAD_LIMIT_SECRET` | Optional. Long random string used to hash client IP addresses for upload rate limits (section 2b). Unset = the service role key is used. Changing it resets everyone's counters. |
 
 ### 2a) WhatsApp Business Cloud API (Meta)
 
@@ -68,6 +69,26 @@ Example values for Meta's review: `{{1}}` = منى, `{{2}}` = MS-ABC12345, `{{3}
 **Consent.** Meta requires the customer's opt-in before a business messages them. Only orders marked "customer agreed" (`orders.whatsapp_opt_in = true`) are messaged automatically. Today staff set it on the order page; until the website's checkout records it, website orders start as "not asked" and nothing is sent to them automatically (staff can still send by hand).
 
 **Sending schedule.** Each status change sends its message right away, and then sends anything else that is due (retries and "we got your order" messages). `vercel.json` also runs `/api/cron/whatsapp-outbox` once a day (needs `CRON_SECRET`), which is all the Vercel Hobby plan allows. On Vercel Pro, change its schedule to `*/5 * * * *` so retries and "order received" messages go out within minutes even when nobody changes a status. Any scheduler can also call it: `GET /api/cron/whatsapp-outbox` with `Authorization: Bearer <CRON_SECRET>`.
+### 2b) Website photo uploads (signed URLs, rate limited)
+
+The website no longer writes to Storage with the anon key (migration `20261211200000_upload_rate_limits.sql` removes that policy). For each photo the browser calls `POST /api/uploads/sign` here (public, no login, only from `WEBSITE_URL`), gets a signed upload URL for one path (valid 2 hours, no overwrite) and PUTs the file to Storage. The bucket's 30 MB and image-type limits still apply.
+
+Limits, checked in the database by `upload_grant()` per client (HMAC of the IP; an IPv6 /64 counts as one client) and per upload folder:
+
+| Limit | Value | What the customer sees |
+|---|---|---|
+| Files per minute, per client | 60 | Nothing: the browser waits the seconds the server gives and goes on (at most 5 waits of 60 s per photo) |
+| Files per minute, per folder | 60 | Same |
+| Files per hour, per client | 600 | Arabic message: try again after N minutes, or send on WhatsApp |
+| New upload folders per hour, per client | 20 | Same (one folder = one cart) |
+| Bytes per hour, per client / per folder | 2 GiB each | Same (real size once uploaded, declared size before) |
+| Signed URLs whose file hasn't arrived, per client (2 hours) | 40 | Same |
+| Files per folder | 300 | "Send this order first, then start a new one" |
+
+Mobile carriers in Egypt put many phones behind one IP (CGNAT), so the per-client limits are several orders' worth. A retry of the same file is never counted twice. To change a limit, edit the defaults in `upload_grant()` in a new migration. Grants are kept 1 day (`public.upload_grants`).
+
+**Second layer (suggested, not configured):** a Vercel Firewall rate-limit rule on this project, so floods are dropped before they reach the function and the database. Dashboard: Firewall > Configure > New Rule: *If* Request Path equals `/api/uploads/sign` *then* Rate Limit, Fixed Window, 60 s, 120 requests, key IP, action 429. Start with action Log for a few days, then switch to 429. The Hobby plan allows 1 rate-limit rule (within 3 custom rules); counters are per region. Keep it above the database limits (120 > 60) so real customers only ever meet the database's friendlier answers.
+
 ## 3) Apply Database Migration
 
 From your local machine with Supabase CLI authenticated:
