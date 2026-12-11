@@ -172,7 +172,7 @@ select throws_ok($$select public.check_order_gift('coaster', null, null, null, '
 
 select is(
   (public.order_status_public(public.submit_order('b0000000-0000-4000-8000-0000000000b1', 'x', 'x', 'x', null, null, null, '[]') ->> 'code') - 'code' - 'created_at' - 'updated_at' - 'total'),
-  '{"status": "new", "delivery_method": "pickup", "photos": 1, "prints": 1, "gifts": 2, "boxes": 1}'::jsonb,
+  '{"status": "new", "delivery_method": "pickup", "photos": 1, "prints": 1, "gifts": 2, "boxes": 1, "walk_in": false, "counter_code": null}'::jsonb,
   'anon: tracking counts the box (gifts = pieces outside boxes)'
 );
 

@@ -6,6 +6,7 @@ import { canConfirmOrders, canHandleOrders } from "@/lib/authz";
 import { createSupabaseServerClient } from "@/lib/supabaseServer";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import { formatCurrency, formatDateTime } from "@/lib/format";
+import { databaseStudioDay } from "@/lib/counter";
 import {
   boxGiftNo,
   designPhotos,
@@ -51,7 +52,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
     supabase
       .from("orders")
       .select(
-        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, files_purged_at, created_at, updated_at, invoices:invoice_id(invoice_number)"
+        "id, code, customer_name, customer_phone, delivery_method, area, address, notes, payment_method, status, total, invoice_id, whatsapp_opt_in, walk_in, counter_code, counter_day, files_purged_at, created_at, updated_at, invoices:invoice_id(invoice_number)"
       )
       .eq("id", id)
       .single(),
@@ -81,6 +82,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
 
   if (!order) notFound();
   const o = order as Order & { invoices: unknown };
+  const today = o.walk_in ? await databaseStudioDay(supabase) : null;
   const lines = (items ?? []) as (OrderItem & { products: unknown })[];
   const invoice = pickSingleRelation<{ invoice_number?: string }>(o.invoices);
 
@@ -123,8 +125,22 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
           <p className="page-subtitle">
             Placed {formatDateTime(o.created_at)} ·{" "}
             <span className={orderStatusChip(o.status)}>{orderStatusLabel(o.status, o.delivery_method)}</span>
+            {o.walk_in ? (
+              <>
+                {" "}
+                · <span className="chip accent">Walk-in (QR at the counter)</span>
+              </>
+            ) : null}
           </p>
         </div>
+        {o.walk_in && o.counter_code ? (
+          <div className="counter-badge" aria-label={`Counter number ${o.counter_code}`}>
+            <span className="label">{o.counter_day === today ? "Counter number" : `Counter number on ${o.counter_day}`}</span>
+            <span className="counter-code" dir="ltr">
+              {o.counter_code}
+            </span>
+          </div>
+        ) : null}
         <Link className="btn ghost" href={"/dashboard/orders" as Route}>
           All orders
         </Link>
@@ -148,7 +164,11 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
           <div className="summary-item">
             <span className="label">Delivery</span>
             <span className="value">
-              {o.delivery_method === "delivery" ? `Delivery${o.area ? ` · ${o.area}` : ""}` : "Pickup at the studio"}
+              {o.delivery_method === "delivery"
+                ? `Delivery${o.area ? ` · ${o.area}` : ""}`
+                : o.walk_in
+                  ? "Pickup today (walk-in)"
+                  : "Pickup at the studio"}
             </span>
           </div>
           <div className="summary-item">

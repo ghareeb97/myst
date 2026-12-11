@@ -63,7 +63,7 @@ select is(
   public.order_status_public(
     public.submit_order('a0000000-0000-4000-8000-000000000001', 'x', 'x', 'x', null, null, null, '[]') ->> 'code'
   ) - 'code' - 'status' - 'created_at' - 'updated_at',
-  '{"delivery_method": "pickup", "total": 400.00, "photos": 1, "prints": 2, "gifts": 3, "boxes": 0}'::jsonb,
+  '{"delivery_method": "pickup", "total": 400.00, "photos": 1, "prints": 2, "gifts": 3, "boxes": 0, "walk_in": false, "counter_code": null}'::jsonb,
   'anon: tracking counts print photos, copies and gift pieces separately'
 );
 

@@ -41,7 +41,7 @@ Only needed when `WHATSAPP_PROVIDER=meta`. All of these are **server-only**: nev
 | `WHATSAPP_TEMPLATE_RECEIVED`, `WHATSAPP_TEMPLATE_IN_PROGRESS`, `WHATSAPP_TEMPLATE_READY_PICKUP`, `WHATSAPP_TEMPLATE_OUT_FOR_DELIVERY`, `WHATSAPP_TEMPLATE_DELIVERED`, `WHATSAPP_TEMPLATE_CANCELLED` | Optional. Only if Meta makes you use other template names than the defaults in the table below (lowercase letters, digits, underscores). |
 | `WHATSAPP_TRACKING_BUTTON` | Optional. Default `on`: messages include the order code for the templates' "تابع الطلب" button. Set `off` only if the templates were approved **without** that button, otherwise Meta rejects every message. |
 | `WHATSAPP_MAX_ATTEMPTS` | Optional. Tries per message before giving up on temporary errors (rate limits, Meta outages), default `5`. Waits 1, 2, 4, 8 … minutes between tries (at most 6 hours). |
-| `MYSTUDIO_WEBSITE_URL` | The public website's address, e.g. `https://mystudio.example`. Used for the tracking link in messages staff send by hand. |
+| `MYSTUDIO_WEBSITE_URL` | The public website's address, e.g. `https://mystudio.example`. Used for the tracking link in messages staff send by hand, and for the counter QR sign (Online Orders → Counter QR sign), which points at `<MYSTUDIO_WEBSITE_URL>/counter`. Falls back to `WEBSITE_URL`; without either, production shows no QR code. Set it before printing the sign. |
 
 **Owner's steps at Meta** (one time):
 
@@ -72,6 +72,8 @@ Example values for Meta's review: `{{1}}` = منى, `{{2}}` = MS-ABC12345, `{{3}
 ### 2b) Website photo uploads (signed URLs, rate limited)
 
 The website no longer writes to Storage with the anon key (migration `20261211200000_upload_rate_limits.sql` removes that policy). For each photo the browser calls `POST /api/uploads/sign` here (public, no login, only from `WEBSITE_URL`), gets a signed upload URL for one path (valid 2 hours, no overwrite) and PUTs the file to Storage. The bucket's 30 MB and image-type limits still apply.
+
+**Deploy order (breaking for an older website):** once `20261211200000_upload_rate_limits.sql` is applied, a website build that still uploads with the anon key can no longer upload any photo. Deploy this app with `WEBSITE_URL` set and the website version that uses `/api/uploads/sign` (mystudio-web PR 8) **before** running this migration on a database that a live website already uses. For a brand-new production database (no website live yet) the order doesn't matter.
 
 Limits, checked in the database by `upload_grant()` per client (HMAC of the IP; an IPv6 /64 counts as one client) and per upload folder:
 
