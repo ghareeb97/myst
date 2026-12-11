@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { canConfirmOrders, canHandleOrders } from "@/lib/authz";
 import {
+  boxGiftNo,
+  boxLabel,
   countFileUses,
   designPhotos,
   designSummary,
+  groupOrderLines,
   nextStatuses,
+  occasionLabel,
   orderItemLabel,
   orderStatusLabel,
   summarizeOrderItems,
@@ -136,5 +140,47 @@ describe("one photo in several sizes", () => {
       "pending/u/o-0.jpg": 1,
       "pending/u/o-1.jpg": 1,
     });
+  });
+});
+
+describe("gift boxes", () => {
+  const rows = [
+    { id: "g1", kind: "gift" as const, quantity: 2 },
+    { id: "b1", kind: "box" as const, quantity: 1, box_size: "M" },
+    { id: "i2", kind: "gift" as const, quantity: 1, parent_id: "b1", box_pos: 2 },
+    { id: "w1", kind: "wrap" as const, quantity: 1, parent_id: "b1" },
+    { id: "i1", kind: "gift" as const, quantity: 1, parent_id: "b1", box_pos: 1 },
+    { id: "p1", kind: "print" as const, quantity: 3 },
+    { id: "x1", kind: "gift" as const, quantity: 1, parent_id: "missing", box_pos: 1 },
+  ];
+
+  it("groups each box with its wrap and gifts, in box order", () => {
+    const groups = groupOrderLines(rows);
+    expect(groups.map((g) => [g.no, g.line.id])).toEqual([
+      [1, "g1"],
+      [2, "b1"],
+      [3, "p1"],
+      [4, "x1"],
+    ]);
+    expect(groups[1].wrap?.id).toBe("w1");
+    expect(groups[1].gifts.map((g) => g.id)).toEqual(["i1", "i2"]);
+    expect(groups[0].gifts).toEqual([]);
+  });
+
+  it("summarizes boxes apart from loose gifts", () => {
+    expect(summarizeOrderItems(rows)).toBe("1 photo (3 prints) · 2 gifts · 1 box (3 gifts)");
+    expect(summarizeOrderItems([{ kind: "box", quantity: 1 }, { kind: "gift", quantity: 1, parent_id: "b" }])).toBe("1 box (1 gift)");
+  });
+
+  it("labels boxes, wraps, occasions and box gift numbers", () => {
+    expect(boxLabel({ box_size: "M" })).toBe("Gift box M (medium)");
+    expect(orderItemLabel({ kind: "box", size_cm: null, box_size: "L" })).toBe("Gift box L (large)");
+    expect(orderItemLabel({ kind: "wrap", size_cm: null })).toBe("Gift wrap");
+    expect(occasionLabel("mothers-day-2027")).toBe("Mothers day 2027");
+    expect(occasionLabel(null)).toBe("");
+    expect(boxGiftNo(2, 3)).toBe("02-3");
+    const tag = zipItemTag({ kind: "gift", size_cm: null, gift_slug: "coaster" });
+    expect(zipEntryName(boxGiftNo(2, 1), tag, 1, "c.jpg", "p")).toBe("02-1_gift-coaster_x1_c.jpg");
+    expect(zipDesignName(boxGiftNo(12, 4), tag, 1, "p/r.jpg")).toBe("12-4_gift-coaster_x1_design.jpg");
   });
 });
