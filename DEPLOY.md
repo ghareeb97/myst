@@ -19,6 +19,10 @@ Set these in Vercel Project Settings -> Environment Variables:
 | `APP_TIMEZONE` | `Africa/Cairo` |
 | `CRON_SECRET` | Long random string. Vercel Cron sends it to `/api/cron/cleanup-uploads` (daily, see `vercel.json`), which deletes website uploads no order uses after 24 hours. Without it the route refuses to run. |
 | `WHATSAPP_PROVIDER` | Leave unset (or `log`) until the Meta setup in section 2a is done: customer status messages are then stored and logged, not sent, and staff send them by hand from the order page. Set to `meta` to send through the WhatsApp Business Cloud API. `meta` without its two credentials below also stays log-only (with a warning in the logs). |
+| `PAYMOB_SECRET_KEY`, `PAYMOB_PUBLIC_KEY`, `PAYMOB_HMAC_SECRET`, `PAYMOB_INTEGRATION_IDS` | Online payments (Paymob). Leave unset until the owner has a merchant account: the public routes `/api/pay/paymob/start` and `/api/pay/paymob/webhook` then answer 404. Integration ids are comma-separated. See `docs/PAYMENTS.md`. |
+| `PAYMOB_BILLING_EMAIL` | Email sent to Paymob as billing email (customers don't give one), e.g. the studio's address. |
+| `MYST_PUBLIC_URL` | This app's public origin, e.g. `https://myst.vercel.app`. Paymob posts payment callbacks to `<MYST_PUBLIC_URL>/api/pay/paymob/webhook`. |
+| `WEBSITE_URL` | The website's origin, e.g. `https://mystudioeg.com`. Customers return to `<WEBSITE_URL>/order/<code>` after paying. |
 
 ### 2a) WhatsApp Business Cloud API (Meta)
 

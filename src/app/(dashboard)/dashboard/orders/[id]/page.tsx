@@ -19,6 +19,16 @@ import {
   summarizeOrderItems,
 } from "@/lib/orders";
 import { CustomerMessages, type OutboxRow } from "@/components/CustomerMessages";
+import {
+  ORDER_PAYMENT_COLUMNS,
+  currentPayment,
+  paymentErrorText,
+  paymentEventText,
+  paymentSourceText,
+  paymentStatusChip,
+  paymentStatusLabel,
+  type OrderPayment,
+} from "@/lib/payments/labels";
 import { OrderActions } from "@/components/OrderActions";
 import type { Order, OrderItem } from "@/lib/types";
 
@@ -36,7 +46,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
   const { id } = await params;
   const supabase = await createSupabaseServerClient();
 
-  const [{ data: order }, { data: items }, { data: events }, { data: messages }] = await Promise.all([
+  const [{ data: order }, { data: items }, { data: events }, { data: messages }, { data: paymentRows }] = await Promise.all([
     supabase
       .from("orders")
       .select(
@@ -64,6 +74,8 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
       )
       .eq("order_id", id)
       .order("created_at", { ascending: false }),
+    // Online payment attempts (Paymob). Staff can read every column but the client secret.
+    supabase.from("order_payments").select(ORDER_PAYMENT_COLUMNS).eq("order_id", id).order("attempt", { ascending: false }),
   ]);
 
   if (!order) notFound();
@@ -84,6 +96,9 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
   const urlByPath = new Map((signed ?? []).filter((s) => s.signedUrl).map((s) => [s.path, s.signedUrl]));
 
   const hasGifts = lines.some((l) => l.kind !== "print");
+  const payments = (paymentRows ?? []) as OrderPayment[];
+  const payment = currentPayment(payments);
+  const offlineMethod = o.payment_method === "cash_on_delivery" ? "Cash on delivery" : "Pay at pickup";
   // Lines in the customer's order; a box row is followed by its wrap and its gifts (numbered 2-1, 2-2…).
   type Line = (typeof lines)[number];
   type Row = { l: Line; no: string; inBox: boolean; box?: { wrap: Line | null; gifts: Line[]; no: number } };
@@ -135,7 +150,17 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
           </div>
           <div className="summary-item">
             <span className="label">Payment</span>
-            <span className="value">{o.payment_method === "cash_on_delivery" ? "Cash on delivery" : "Pay at pickup"}</span>
+            <span className="value">
+              {payment ? (
+                <>
+                  Online (Paymob) ·{" "}
+                  <span className={paymentStatusChip(payment.status)}>{paymentStatusLabel(payment.status)}</span>
+                  {payment.status === "paid" ? null : <span className="muted"> · else {offlineMethod.toLowerCase()}</span>}
+                </>
+              ) : (
+                offlineMethod
+              )}
+            </span>
           </div>
           <div className="summary-item">
             <span className="label">Total</span>
@@ -173,6 +198,51 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
           nextStatuses={nextStatuses(o.status)}
           canConfirm={canConfirmOrders(profile.role) && !o.invoice_id && o.status !== "cancelled"}
         />
+      ) : null}
+
+      {payment ? (
+        <section className="card stack reveal">
+          <h2>Online payment</h2>
+          {paymentErrorText(payment.status === "review" ? payment.error : null) ? (
+            <p className="help-text" role="alert" style={{ color: "var(--danger-500)" }}>
+              {paymentErrorText(payment.error)}
+            </p>
+          ) : null}
+          <div className="summary-grid">
+            <div className="summary-item">
+              <span className="label">Status</span>
+              <span className="value">
+                <span className={paymentStatusChip(payment.status)}>{paymentStatusLabel(payment.status)}</span>
+              </span>
+            </div>
+            <div className="summary-item">
+              <span className="label">Amount</span>
+              <span className="value">{formatCurrency(payment.amount)}</span>
+            </div>
+            <div className="summary-item">
+              <span className="label">Method</span>
+              <span className="value">{paymentSourceText(payment) ?? "Not chosen yet"}</span>
+            </div>
+            <div className="summary-item">
+              <span className="label">Paymob transaction</span>
+              <span className="value">{payment.transaction_id ?? "None yet"}</span>
+            </div>
+            <div className="summary-item">
+              <span className="label">Paymob order</span>
+              <span className="value">{payment.provider_order_id ?? "None yet"}</span>
+            </div>
+            <div className="summary-item">
+              <span className="label">{payment.paid_at ? "Paid at" : "Last update"}</span>
+              <span className="value">{formatDateTime(payment.paid_at ?? payment.updated_at)}</span>
+            </div>
+          </div>
+          {payments.length > 1 ? (
+            <p className="help-text">
+              {payments.length} attempts:{" "}
+              {payments.map((p) => `#${p.attempt} ${paymentStatusLabel(p.status).toLowerCase()}`).join(", ")}
+            </p>
+          ) : null}
+        </section>
       ) : null}
 
       <CustomerMessages
@@ -367,7 +437,7 @@ export default async function OrderDetailsPage({ params }: OrderPageProps) {
                           ? ` (order total was ${formatCurrency(Number(d.order_total ?? 0))}; prices changed since ordering)`
                           : ""
                       }`
-                    : e.action;
+                    : (paymentEventText(e.action, d) ?? e.action);
             return (
               <li key={e.id} className="help-text">
                 <strong>{formatDateTime(e.created_at)}</strong> · {text}
